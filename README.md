@@ -12,12 +12,15 @@
     <img alt="actions runtime Node.js 24 LTS" src="https://img.shields.io/badge/actions%20runtime-Node.js%2024%20LTS-brightgreen">
     <img alt="deploy raw Docker Kubernetes" src="https://img.shields.io/badge/deploy-raw%20%7C%20Docker%20%7C%20Kubernetes-purple">
     <img alt="providers Kea dnsmasq ISC DHCP" src="https://img.shields.io/badge/providers-Kea%20%7C%20dnsmasq%20%7C%20ISC%20DHCP-blue">
+    <img alt="provider goal 30 free open-source DHCP servers" src="https://img.shields.io/badge/provider%20goal-30%20free%20open--source%20DHCP%20servers-blueviolet">
+    <img alt="OS support goal 100 percent matrix coverage" src="https://img.shields.io/badge/OS%20support%20goal-100%25%20matrix%20coverage-brightgreen">
     <img alt="secrets not included" src="https://img.shields.io/badge/secrets-not%20included-brightgreen">
   </p>
 
   <p>
     <a href="#quick-start-render-the-default-3-node-kea-ha-configs">Quick Start</a> &bull;
     <a href="docs/architecture.md">Architecture</a> &bull;
+    <a href="#support-goals">Support Goals</a> &bull;
     <a href="#raw-installation-on-three-servers">Raw Install</a> &bull;
     <a href="#docker-installation">Docker</a> &bull;
     <a href="#kubernetes--k3s--rke2-installation">Kubernetes</a> &bull;
@@ -47,6 +50,18 @@ The project is ready to publish on **GitHub, GitLab, Bitbucket, or Gitea**. It i
 Kea HA is intentionally not a classic three-active-node DHCP cluster. The safe default in this project is **primary + standby + backup**. The active pair can fail over automatically; the backup receives lease updates and is intended for fast recovery/manual promotion.
 
 For premium / enterprise deployments, prefer **raw installation on three dedicated Linux or FreeBSD servers/VMs** with DHCP relay / IP helper configured on your routers, firewalls, or core switches.
+
+## Support goals
+
+LeaseForge's long-term goal is **real 100% support**, meaning tested, documented, and reproducible support rather than a shallow compatibility list.
+
+| Goal | Target | What counts as real support |
+|---|---:|---|
+| Free/open-source DHCP servers | 30 providers | Provider metadata, config rendering or adapter logic, validation fixtures, install/run docs, CI coverage, and clear limitations. |
+| Operating systems | 100% matrix coverage | Every target OS family has a documented render/control path, plus raw/container/Kubernetes guidance wherever the upstream DHCP server can actually run. |
+| Current baseline | 5 provider profiles | Kea is the production profile today; additional providers are staged as lightweight, legacy, Windows/Linux fallback, or advanced policy profiles. |
+
+The OS goal covers the explicit support matrix below: Linux families, BSD families, macOS, Windows, and Windows Server. When an upstream DHCP server cannot run natively on an OS, LeaseForge will still document the supported alternative path such as Docker, WSL2, remote Linux/BSD targets, or Kubernetes with host networking.
 
 ## Supported DHCP providers
 
