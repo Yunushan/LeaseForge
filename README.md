@@ -1,4 +1,33 @@
-# LeaseForge
+<div align="center">
+  <h1>LeaseForge GitOps Workspace</h1>
+
+  <p><strong>Zero-subscription, enterprise-style DHCP CI/CD and GitOps workspace for 3-node ISC Kea HA deployments.</strong></p>
+
+  <p>
+    <a href="https://github.com/Yunushan/LeaseForge/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Yunushan/LeaseForge/actions/workflows/ci.yml/badge.svg"></a>
+    <img alt="build ready" src="https://img.shields.io/badge/build-ready-brightgreen">
+    <img alt="release v0.1.0" src="https://img.shields.io/badge/release-v0.1.0-blue">
+    <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue">
+    <img alt="default Kea 3-node HA" src="https://img.shields.io/badge/default-Kea%203--node%20HA-orange">
+    <img alt="actions runtime Node.js 24 LTS" src="https://img.shields.io/badge/actions%20runtime-Node.js%2024%20LTS-brightgreen">
+    <img alt="deploy raw Docker Kubernetes" src="https://img.shields.io/badge/deploy-raw%20%7C%20Docker%20%7C%20Kubernetes-purple">
+    <img alt="providers Kea dnsmasq ISC DHCP" src="https://img.shields.io/badge/providers-Kea%20%7C%20dnsmasq%20%7C%20ISC%20DHCP-blue">
+    <img alt="secrets not included" src="https://img.shields.io/badge/secrets-not%20included-brightgreen">
+  </p>
+
+  <p>
+    <a href="#quick-start-render-the-default-3-node-kea-ha-configs">Quick Start</a> &bull;
+    <a href="docs/architecture.md">Architecture</a> &bull;
+    <a href="#raw-installation-on-three-servers">Raw Install</a> &bull;
+    <a href="#docker-installation">Docker</a> &bull;
+    <a href="#kubernetes--k3s--rke2-installation">Kubernetes</a> &bull;
+    <a href="docs/production-hardening.md">Production Hardening</a> &bull;
+    <a href="#supported-dhcp-providers">Providers</a> &bull;
+    <a href="#license">License</a>
+  </p>
+</div>
+
+---
 
 **LeaseForge** is a MIT-licensed, forge-ready starter project for installing and operating open-source DHCP servers. Its default target is a **3-node ISC Kea DHCP HA topology**:
 
