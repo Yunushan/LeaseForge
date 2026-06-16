@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a reproducible bug
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: LeaseForge version
+      placeholder: 0.1.0
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, installation method, DHCP provider, and node role.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include commands and sanitized config snippets.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior

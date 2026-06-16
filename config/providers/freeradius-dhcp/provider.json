@@ -1,0 +1,19 @@
+{
+  "name": "freeradius-dhcp",
+  "display_name": "FreeRADIUS DHCP",
+  "status": "advanced-skeleton",
+  "enterprise_score": 4,
+  "supports": {
+    "dhcp4": true,
+    "dhcp6": true,
+    "ha": "architecture-dependent",
+    "api": "policy-engine",
+    "raw": true,
+    "docker": true,
+    "kubernetes": true
+  },
+  "notes": [
+    "Best for ISP/subscriber/AAA-heavy DHCP policy designs.",
+    "More complex than Kea for standard enterprise LAN DHCP."
+  ]
+}

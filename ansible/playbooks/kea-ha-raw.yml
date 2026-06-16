@@ -1,0 +1,62 @@
+---
+- name: Install LeaseForge Kea HA raw nodes
+  hosts: leaseforge_kea
+  become: true
+  gather_facts: true
+  vars:
+    leaseforge_repo_root: "{{ playbook_dir }}/../.."
+    leaseforge_config_source: "{{ leaseforge_repo_root }}/rendered"
+    leaseforge_use_isc_repo: true
+  tasks:
+    - name: Ensure rendered config exists on control host
+      delegate_to: localhost
+      become: false
+      ansible.builtin.stat:
+        path: "{{ leaseforge_config_source }}/{{ inventory_hostname }}/kea-dhcp4.conf"
+      register: rendered_config
+
+    - name: Fail if config missing
+      ansible.builtin.fail:
+        msg: "Missing rendered config for {{ inventory_hostname }}. Run: python3 bin/leaseforge render --config examples/kea-ha3.json --out rendered --server all"
+      when: not rendered_config.stat.exists
+
+    - name: Copy rendered Kea config
+      ansible.builtin.copy:
+        src: "{{ leaseforge_config_source }}/{{ inventory_hostname }}/kea-dhcp4.conf"
+        dest: "/tmp/kea-dhcp4.conf"
+        mode: "0644"
+
+    - name: Run raw installer
+      ansible.builtin.command: >-
+        {{ leaseforge_repo_root }}/scripts/install_raw.sh
+        --dhcp-server kea
+        --node-name {{ inventory_hostname }}
+        --config-dir /tmp/leaseforge-{{ inventory_hostname }}
+        {{ '--use-isc-repo' if leaseforge_use_isc_repo else '' }}
+      args:
+        creates: /etc/kea/kea-dhcp4.conf
+      changed_when: true
+      vars:
+        ansible_shell_executable: /bin/bash
+      when: false
+
+    - name: Create temp config directory on remote
+      ansible.builtin.file:
+        path: "/tmp/leaseforge-{{ inventory_hostname }}"
+        state: directory
+        mode: "0755"
+
+    - name: Move config into remote temp directory
+      ansible.builtin.copy:
+        src: "/tmp/kea-dhcp4.conf"
+        dest: "/tmp/leaseforge-{{ inventory_hostname }}/kea-dhcp4.conf"
+        remote_src: true
+        mode: "0644"
+
+    - name: Execute raw installer from repository copy on remote
+      ansible.builtin.script: >-
+        ../../scripts/install_raw.sh
+        --dhcp-server kea
+        --node-name {{ inventory_hostname }}
+        --config-dir /tmp/leaseforge-{{ inventory_hostname }}
+        {{ '--use-isc-repo' if leaseforge_use_isc_repo else '' }}

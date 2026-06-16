@@ -1,0 +1,21 @@
+{
+  "name": "kea",
+  "display_name": "ISC Kea DHCP",
+  "status": "recommended",
+  "enterprise_score": 5,
+  "supports": {
+    "dhcp4": true,
+    "dhcp6": true,
+    "ha": true,
+    "api": true,
+    "raw": true,
+    "docker": true,
+    "kubernetes": true
+  },
+  "default_topology": "primary-standby-backup",
+  "notes": [
+    "Recommended provider for premium enterprise deployments.",
+    "Default LeaseForge HA topology is primary + standby + backup, not three active servers.",
+    "Use Linux or FreeBSD raw hosts for production where possible."
+  ]
+}

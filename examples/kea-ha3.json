@@ -1,0 +1,82 @@
+{
+  "project": "leaseforge",
+  "dhcp_server": "kea",
+  "protocols": {
+    "dhcp4": true,
+    "dhcp6": false
+  },
+  "install": {
+    "method": "raw",
+    "use_isc_repo": true
+  },
+  "kea": {
+    "ha_mode": "hot-standby",
+    "api": {
+      "management_port": 8004,
+      "ha_port": 8005,
+      "scheme": "http",
+      "restrict_ha_commands": true,
+      "bind_management_to_node_ip": true
+    },
+    "database": {
+      "type": "memfile",
+      "persist": true
+    },
+    "timers": {
+      "valid_lifetime": 3600,
+      "renew_timer": 900,
+      "rebind_timer": 1800,
+      "heartbeat_delay": 1000,
+      "max_response_delay": 10000,
+      "max_ack_delay": 5000,
+      "max_unacked_clients": 5
+    }
+  },
+  "nodes": [
+    {
+      "name": "kea1",
+      "role": "primary",
+      "address": "192.0.2.11",
+      "interface": "eth0"
+    },
+    {
+      "name": "kea2",
+      "role": "standby",
+      "address": "192.0.2.12",
+      "interface": "eth0"
+    },
+    {
+      "name": "kea3",
+      "role": "backup",
+      "address": "192.0.2.13",
+      "interface": "eth0"
+    }
+  ],
+  "dhcp4": {
+    "socket_type": "raw",
+    "subnets": [
+      {
+        "id": 1,
+        "subnet": "192.0.2.0/24",
+        "pools": [
+          "192.0.2.100 - 192.0.2.200"
+        ],
+        "router": "192.0.2.1",
+        "dns_servers": [
+          "1.1.1.1",
+          "8.8.8.8"
+        ],
+        "domain_name": "example.internal",
+        "reservations": []
+      }
+    ]
+  },
+  "dhcp6": {
+    "subnets": []
+  },
+  "logging": {
+    "severity": "INFO",
+    "debuglevel": 0,
+    "stdout": true
+  }
+}

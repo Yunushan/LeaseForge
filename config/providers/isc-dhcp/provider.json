@@ -1,0 +1,19 @@
+{
+  "name": "isc-dhcp",
+  "display_name": "ISC DHCP legacy",
+  "status": "legacy",
+  "enterprise_score": 2,
+  "supports": {
+    "dhcp4": true,
+    "dhcp6": true,
+    "ha": "legacy-dhcp4-only",
+    "api": "omapi",
+    "raw": true,
+    "docker": true,
+    "kubernetes": false
+  },
+  "notes": [
+    "Included for migration/compatibility only.",
+    "New deployments should use Kea unless a specific missing feature requires legacy ISC DHCP."
+  ]
+}

@@ -1,0 +1,161 @@
+# LeaseForge
+
+**LeaseForge** is a MIT-licensed, forge-ready starter project for installing and operating open-source DHCP servers. Its default target is a **3-node ISC Kea DHCP HA topology**:
+
+```text
+kea1 = primary active DHCP server
+kea2 = standby automatic failover peer
+kea3 = backup lease-replication peer for recovery / manual promotion
+```
+
+The project is ready to publish on **GitHub, GitLab, Bitbucket, or Gitea**. It includes CI templates, issue templates, Docker/Kubernetes assets, raw host installers, Ansible examples, documentation, and a small dependency-free Python CLI for rendering configurations.
+
+> Recommended repository name: **LeaseForge**  
+> Recommended slug: `leaseforge`
+
+## Why this topology?
+
+Kea HA is intentionally not a classic three-active-node DHCP cluster. The safe default in this project is **primary + standby + backup**. The active pair can fail over automatically; the backup receives lease updates and is intended for fast recovery/manual promotion.
+
+For premium / enterprise deployments, prefer **raw installation on three dedicated Linux or FreeBSD servers/VMs** with DHCP relay / IP helper configured on your routers, firewalls, or core switches.
+
+## Supported DHCP providers
+
+| Provider | Status | Default | Notes |
+|---|---:|---:|---|
+| `kea` | production profile | yes | ISC Kea DHCPv4 with HA config rendering. DHCPv6 template hooks are included for extension. |
+| `dnsmasq` | lightweight profile | no | Good for branch/lab/router use, not central enterprise HA. |
+| `isc-dhcp` | legacy profile | no | Included for migration/compatibility only. New deployments should use Kea. |
+| `opendhcpserver` | Windows/Linux fallback profile | no | Useful when a Windows-native open-source DHCP server is required. |
+| `freeradius-dhcp` | advanced policy profile | no | Skeleton for ISP/AAA-heavy designs. |
+
+## Supported installation methods
+
+| Method | Command / assets | Best use |
+|---|---|---|
+| `raw` | `scripts/install_raw.sh` | Recommended enterprise deployment on dedicated servers/VMs. |
+| `docker` | `deploy/docker/compose.node.yml` | One container per physical/VM node with host networking. |
+| `kubernetes` | `deploy/kubernetes/base` | Advanced; requires host networking and careful node placement. |
+| `k3s` | same Kubernetes manifests | Edge clusters with DHCP relay. |
+| `rke2` | same Kubernetes manifests | Enterprise Kubernetes/Rancher environments. |
+
+## Supported operating systems
+
+LeaseForge supports rendering and orchestration from Linux, Windows, Windows Server, macOS, and BSD hosts. Raw Kea service installation is best on the platforms where Kea packages or ports are available.
+
+| OS family | Raw Kea install | Docker/K8s control | Notes |
+|---|---:|---:|---|
+| Ubuntu Server | yes | yes | Use ISC Cloudsmith packages or distro packages. |
+| Debian | yes | yes | Use ISC Cloudsmith packages or distro packages. |
+| Linux Mint | best-effort | yes | Treated as Ubuntu/Debian family. |
+| RHEL | yes | yes | Use ISC Cloudsmith RPM packages. |
+| AlmaLinux | best-effort | yes | RHEL-compatible path. |
+| Rocky Linux | best-effort | yes | RHEL-compatible path. |
+| Oracle Linux | best-effort | yes | RHEL-compatible path. |
+| openSUSE | best-effort | yes | Uses distro packages if available. |
+| Manjaro / Arch | best-effort | yes | Uses `pacman` package if available. |
+| FreeBSD | yes | yes | Uses FreeBSD package/port path. |
+| OpenBSD / NetBSD | best-effort | yes | Package availability varies. |
+| macOS | render/build-control only | yes | Kea is best-effort build/run; not recommended as production DHCP server. |
+| Windows / Windows Server | no for Kea raw | yes | Kea does not have a Windows port. Use Docker/WSL2/remote Linux/FreeBSD, or `opendhcpserver` profile. |
+
+## Quick start: render the default 3-node Kea HA configs
+
+```bash
+git clone https://example.com/your-org/leaseforge.git
+cd leaseforge
+
+python3 bin/leaseforge init-config --out leaseforge.json
+python3 bin/leaseforge render --config leaseforge.json --out rendered --server all
+```
+
+Generated files:
+
+```text
+rendered/
+├── kea1/kea-dhcp4.conf
+├── kea2/kea-dhcp4.conf
+└── kea3/kea-dhcp4.conf
+```
+
+Edit `leaseforge.json` before production use. Replace the example IPs, interface names, subnet, pool, DNS, and router options.
+
+## Raw installation on three servers
+
+Run this on each server after rendering or copying the correct node config:
+
+```bash
+# kea1
+sudo scripts/install_raw.sh --dhcp-server kea --node-name kea1 --config-dir rendered/kea1 --use-isc-repo
+
+# kea2
+sudo scripts/install_raw.sh --dhcp-server kea --node-name kea2 --config-dir rendered/kea2 --use-isc-repo
+
+# kea3
+sudo scripts/install_raw.sh --dhcp-server kea --node-name kea3 --config-dir rendered/kea3 --use-isc-repo
+```
+
+Use `--dry-run` first in a production environment:
+
+```bash
+sudo scripts/install_raw.sh --dhcp-server kea --node-name kea1 --config-dir rendered/kea1 --use-isc-repo --dry-run
+```
+
+## Docker installation
+
+Run one node per host. Do not run all three DHCP containers on the same host network because DHCPv4 uses UDP/67.
+
+```bash
+python3 bin/leaseforge render --config leaseforge.json --out rendered --server all
+
+LEASEFORGE_NODE=kea1 LEASEFORGE_CONFIG_DIR="$PWD/rendered/kea1" docker compose -f deploy/docker/compose.node.yml up -d
+```
+
+Repeat on the other two hosts with `kea2` and `kea3`.
+
+## Kubernetes / k3s / RKE2 installation
+
+The included manifests are a starting point, not a blind production default. DHCP in Kubernetes requires host networking, `NET_RAW`, predictable node placement, and usually DHCP relay/IP-helper pointed at the node IPs.
+
+```bash
+kubectl apply -k deploy/kubernetes/base
+```
+
+Before applying, replace the example addresses in the ConfigMap with your real node/server IPs.
+
+## CLI examples
+
+```bash
+python3 bin/leaseforge doctor --method raw --dhcp-server kea
+python3 bin/leaseforge render --config examples/kea-ha3.json --out rendered --server all
+python3 bin/leaseforge render --config examples/kea-ha3.json --out rendered --server kea1
+python3 bin/leaseforge print-install --method raw --dhcp-server kea --node-name kea1
+```
+
+## Production recommendations
+
+1. Use three dedicated VMs/servers with static IP addresses.
+2. Start with Kea DHCPv4 in hot-standby HA plus a backup peer.
+3. Use DHCP relay/IP helper on L3 gateways instead of putting DHCP servers directly in every VLAN.
+4. Restrict Kea API/HA ports with host firewalls.
+5. Put rendered configs in Git and protect changes with pull requests.
+6. Monitor `status-get`, `ha-heartbeat`, service health, lease utilization, and logs.
+
+See `docs/production-hardening.md` for a checklist.
+
+## Repository layout
+
+```text
+bin/leaseforge                   # dependency-free Python CLI
+config/                          # sample cluster specs and provider metadata
+scripts/                         # raw/Docker install helpers and health checks
+deploy/docker/                   # Docker Compose per-node deployment
+deploy/kubernetes/base/          # Kustomize base for Kubernetes/k3s/RKE2
+ansible/                         # optional raw-host automation examples
+docs/                            # architecture, OS support, production hardening
+.github/, .gitea/, .gitlab-ci.yml, bitbucket-pipelines.yml
+```
+
+## License
+
+MIT. See `LICENSE`.

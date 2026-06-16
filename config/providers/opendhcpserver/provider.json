@@ -1,0 +1,19 @@
+{
+  "name": "opendhcpserver",
+  "display_name": "Open DHCP Server",
+  "status": "windows-linux-fallback",
+  "enterprise_score": 3,
+  "supports": {
+    "dhcp4": true,
+    "dhcp6": false,
+    "ha": "failsafe-mode",
+    "api": "web-status",
+    "raw": true,
+    "docker": false,
+    "kubernetes": false
+  },
+  "notes": [
+    "Useful when a Windows-native open-source DHCP service is required.",
+    "Review upstream docs and test fail-safe mode carefully."
+  ]
+}

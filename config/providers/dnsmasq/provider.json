@@ -1,0 +1,19 @@
+{
+  "name": "dnsmasq",
+  "display_name": "dnsmasq",
+  "status": "supported-lightweight",
+  "enterprise_score": 3,
+  "supports": {
+    "dhcp4": true,
+    "dhcp6": true,
+    "ha": false,
+    "api": false,
+    "raw": true,
+    "docker": true,
+    "kubernetes": false
+  },
+  "notes": [
+    "Best for labs, routers, branch offices, PXE/TFTP helpers.",
+    "Not recommended as a central premium enterprise DHCP platform."
+  ]
+}

@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""
+LeaseForge CLI.
+
+Dependency-free helper for rendering DHCP server configs and printing install commands.
+The default provider is ISC Kea with a 3-node HA topology: primary + standby + backup.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import ipaddress
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+VERSION = "0.1.0"
+PROJECT = "LeaseForge"
+
+DEFAULT_SPEC: Dict[str, Any] = {
+    "project": "leaseforge",
+    "dhcp_server": "kea",
+    "protocols": {"dhcp4": True, "dhcp6": False},
+    "install": {"method": "raw", "use_isc_repo": True},
+    "kea": {
+        "ha_mode": "hot-standby",
+        "api": {
+            "management_port": 8004,
+            "ha_port": 8005,
+            "scheme": "http",
+            "restrict_ha_commands": True,
+            "bind_management_to_node_ip": True
+        },
+        "database": {"type": "memfile", "persist": True},
+        "timers": {
+            "valid_lifetime": 3600,
+            "renew_timer": 900,
+            "rebind_timer": 1800,
+            "heartbeat_delay": 1000,
+            "max_response_delay": 10000,
+            "max_ack_delay": 5000,
+            "max_unacked_clients": 5
+        }
+    },
+    "nodes": [
+        {"name": "kea1", "role": "primary", "address": "192.0.2.11", "interface": "eth0"},
+        {"name": "kea2", "role": "standby", "address": "192.0.2.12", "interface": "eth0"},
+        {"name": "kea3", "role": "backup", "address": "192.0.2.13", "interface": "eth0"}
+    ],
+    "dhcp4": {
+        "socket_type": "raw",
+        "subnets": [
+            {
+                "id": 1,
+                "subnet": "192.0.2.0/24",
+                "pools": ["192.0.2.100 - 192.0.2.200"],
+                "router": "192.0.2.1",
+                "dns_servers": ["1.1.1.1", "8.8.8.8"],
+                "domain_name": "example.internal",
+                "reservations": []
+            }
+        ]
+    },
+    "dhcp6": {
+        "subnets": []
+    },
+    "logging": {
+        "severity": "INFO",
+        "debuglevel": 0,
+        "stdout": True
+    }
+}
+
+PROVIDER_DESCRIPTIONS = {
+    "kea": "ISC Kea DHCP server, recommended enterprise default.",
+    "dnsmasq": "Lightweight DNS/DHCP/TFTP/PXE server for branches/labs.",
+    "isc-dhcp": "Legacy ISC DHCP server, included for migration only.",
+    "opendhcpserver": "Open DHCP Server Windows/Linux profile.",
+    "freeradius-dhcp": "FreeRADIUS DHCP skeleton for ISP/AAA policy use."
+}
+
+
+def eprint(*args: object) -> None:
+    print(*args, file=sys.stderr)
+
+
+def load_json(path: Path) -> Dict[str, Any]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise SystemExit(f"Config not found: {path}")
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"Invalid JSON in {path}: {exc}")
+
+
+def write_json(path: Path, obj: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+
+
+def detect_os() -> Dict[str, str]:
+    system = platform.system()
+    info: Dict[str, str] = {"system": system, "id": system.lower(), "version": platform.version(), "pretty": platform.platform()}
+    if system == "Linux":
+        os_release = Path("/etc/os-release")
+        data: Dict[str, str] = {}
+        if os_release.exists():
+            for line in os_release.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    data[k] = v.strip().strip('"')
+        info.update({
+            "id": data.get("ID", "linux"),
+            "id_like": data.get("ID_LIKE", ""),
+            "version_id": data.get("VERSION_ID", ""),
+            "pretty": data.get("PRETTY_NAME", platform.platform()),
+        })
+    return info
+
+
+def command_exists(name: str) -> bool:
+    return shutil.which(name) is not None
+
+
+def validate_spec(spec: Dict[str, Any]) -> None:
+    if not isinstance(spec.get("nodes"), list) or not spec["nodes"]:
+        raise SystemExit("Spec must contain a non-empty nodes list")
+    names = [n.get("name") for n in spec["nodes"]]
+    if len(set(names)) != len(names):
+        raise SystemExit("Node names must be unique")
+    roles = {n.get("role") for n in spec["nodes"]}
+    if spec.get("dhcp_server", "kea") == "kea":
+        if "primary" not in roles:
+            raise SystemExit("Kea HA spec must include one primary node")
+        if "standby" not in roles:
+            raise SystemExit("Kea HA spec must include one standby node")
+        primary_count = sum(1 for n in spec["nodes"] if n.get("role") == "primary")
+        standby_count = sum(1 for n in spec["nodes"] if n.get("role") == "standby")
+        if primary_count != 1 or standby_count != 1:
+            raise SystemExit("Kea hot-standby topology requires exactly one primary and one standby")
+        for n in spec["nodes"]:
+            if n.get("role") not in {"primary", "standby", "backup", "secondary"}:
+                raise SystemExit(f"Unsupported Kea HA role for {n.get('name')}: {n.get('role')}")
+    for n in spec["nodes"]:
+        if "address" not in n:
+            raise SystemExit(f"Node {n.get('name')} missing address")
+        try:
+            ipaddress.ip_address(str(n["address"]))
+        except ValueError as exc:
+            raise SystemExit(f"Node {n.get('name')} has invalid address {n.get('address')}: {exc}")
+
+
+def _option_data(subnet: Dict[str, Any]) -> List[Dict[str, str]]:
+    opts: List[Dict[str, str]] = []
+    if subnet.get("router"):
+        opts.append({"name": "routers", "data": str(subnet["router"])})
+    if subnet.get("dns_servers"):
+        opts.append({"name": "domain-name-servers", "data": ", ".join(map(str, subnet["dns_servers"]))})
+    if subnet.get("domain_name"):
+        opts.append({"name": "domain-name", "data": str(subnet["domain_name"])})
+    for opt in subnet.get("options", []):
+        opts.append({"name": str(opt["name"]), "data": str(opt["data"])})
+    return opts
+
+
+def render_kea_dhcp4(spec: Dict[str, Any], node: Dict[str, Any]) -> Dict[str, Any]:
+    kea = spec.get("kea", {})
+    api = kea.get("api", {})
+    timers = kea.get("timers", {})
+    database = kea.get("database", {})
+    dhcp4 = spec.get("dhcp4", {})
+    logging = spec.get("logging", {})
+
+    scheme = api.get("scheme", "http")
+    ha_port = int(api.get("ha_port", 8005))
+    mgmt_port = int(api.get("management_port", 8004))
+    bind_mgmt = bool(api.get("bind_management_to_node_ip", True))
+    mgmt_bind = node["address"] if bind_mgmt else "127.0.0.1"
+
+    peers = []
+    for peer in spec["nodes"]:
+        role = peer.get("role", "backup")
+        if role == "secondary":
+            role = "standby"
+        peer_obj = {
+            "name": peer["name"],
+            "url": f"{scheme}://{peer['address']}:{ha_port}/",
+            "role": role,
+        }
+        if role in {"primary", "standby", "secondary"}:
+            peer_obj["auto-failover"] = True
+        peers.append(peer_obj)
+
+    subnets = []
+    for subnet in dhcp4.get("subnets", []):
+        rendered_subnet = {
+            "id": int(subnet.get("id", len(subnets) + 1)),
+            "subnet": subnet["subnet"],
+            "pools": [{"pool": pool} for pool in subnet.get("pools", [])],
+            "option-data": _option_data(subnet),
+        }
+        if subnet.get("interface"):
+            rendered_subnet["interface"] = subnet["interface"]
+        if subnet.get("reservations"):
+            rendered_subnet["reservations"] = subnet["reservations"]
+        subnets.append(rendered_subnet)
+
+    conf: Dict[str, Any] = {
+        "Dhcp4": {
+            "interfaces-config": {
+                "interfaces": [node.get("interface", "eth0")],
+                "dhcp-socket-type": dhcp4.get("socket_type", "raw"),
+            },
+            "control-sockets": [
+                {
+                    "socket-type": scheme,
+                    "socket-address": mgmt_bind,
+                    "socket-port": mgmt_port,
+                },
+                {
+                    "socket-type": scheme,
+                    "socket-address": node["address"],
+                    "socket-port": ha_port,
+                },
+            ],
+            "lease-database": {
+                "type": database.get("type", "memfile"),
+                "persist": bool(database.get("persist", True)),
+                "name": database.get("name", "/var/lib/kea/kea-leases4.csv"),
+            },
+            "valid-lifetime": int(timers.get("valid_lifetime", 3600)),
+            "renew-timer": int(timers.get("renew_timer", 900)),
+            "rebind-timer": int(timers.get("rebind_timer", 1800)),
+            "subnet4": subnets,
+            "hooks-libraries": [
+                {"library": kea.get("lease_cmds_library", "libdhcp_lease_cmds.so")},
+                {
+                    "library": kea.get("ha_library", "libdhcp_ha.so"),
+                    "parameters": {
+                        "high-availability": [
+                            {
+                                "this-server-name": node["name"],
+                                "mode": kea.get("ha_mode", "hot-standby"),
+                                "restrict-commands": bool(api.get("restrict_ha_commands", True)),
+                                "heartbeat-delay": int(timers.get("heartbeat_delay", 1000)),
+                                "max-response-delay": int(timers.get("max_response_delay", 10000)),
+                                "max-ack-delay": int(timers.get("max_ack_delay", 5000)),
+                                "max-unacked-clients": int(timers.get("max_unacked_clients", 5)),
+                                "peers": peers,
+                            }
+                        ]
+                    },
+                },
+            ],
+            "loggers": [
+                {
+                    "name": "kea-dhcp4",
+                    "severity": logging.get("severity", "INFO"),
+                    "debuglevel": int(logging.get("debuglevel", 0)),
+                    "output_options": [{"output": "stdout" if logging.get("stdout", True) else "/var/log/kea/kea-dhcp4.log"}],
+                }
+            ],
+        }
+    }
+    return conf
+
+
+def render_dnsmasq(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
+    dhcp4 = spec.get("dhcp4", {})
+    lines = [
+        f"# Generated by {PROJECT} for {node['name']}",
+        "# dnsmasq profile is intended for lightweight/lab deployments.",
+        "port=0",
+        "log-dhcp",
+        "bind-interfaces",
+        f"interface={node.get('interface', 'eth0')}",
+    ]
+    for subnet in dhcp4.get("subnets", []):
+        pools = subnet.get("pools", [])
+        if not pools:
+            continue
+        pool = pools[0].replace(" ", "")
+        start, end = pool.split("-") if "-" in pool else (pool, pool)
+        router = subnet.get("router")
+        lease = subnet.get("lease_time", "1h")
+        lines.append(f"dhcp-range={start},{end},{lease}")
+        if router:
+            lines.append(f"dhcp-option=option:router,{router}")
+        if subnet.get("dns_servers"):
+            lines.append(f"dhcp-option=option:dns-server,{','.join(subnet['dns_servers'])}")
+    return "\n".join(lines) + "\n"
+
+
+def render_isc_dhcp(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
+    dhcp4 = spec.get("dhcp4", {})
+    lines = [
+        f"# Generated by {PROJECT} for {node['name']}",
+        "# ISC DHCP is legacy. Use only for migration/compatibility.",
+        "authoritative;",
+        "default-lease-time 900;",
+        "max-lease-time 3600;",
+        "",
+    ]
+    for subnet in dhcp4.get("subnets", []):
+        network = ipaddress.ip_network(subnet["subnet"], strict=False)
+        lines.append(f"subnet {network.network_address} netmask {network.netmask} {{")
+        for pool in subnet.get("pools", []):
+            start, end = [part.strip() for part in pool.split("-")]
+            lines.append(f"  range {start} {end};")
+        if subnet.get("router"):
+            lines.append(f"  option routers {subnet['router']};")
+        if subnet.get("dns_servers"):
+            lines.append(f"  option domain-name-servers {', '.join(subnet['dns_servers'])};")
+        if subnet.get("domain_name"):
+            lines.append(f"  option domain-name \"{subnet['domain_name']}\";")
+        lines.append("}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def get_node(spec: Dict[str, Any], name: str) -> Dict[str, Any]:
+    for node in spec["nodes"]:
+        if node["name"] == name:
+            return node
+    raise SystemExit(f"Unknown node: {name}")
+
+
+def render_node(spec: Dict[str, Any], node: Dict[str, Any], out_dir: Path, provider: str) -> None:
+    node_dir = out_dir / node["name"]
+    node_dir.mkdir(parents=True, exist_ok=True)
+    if provider == "kea":
+        write_json(node_dir / "kea-dhcp4.conf", render_kea_dhcp4(spec, node))
+        meta = {
+            "generated_by": PROJECT,
+            "generated_at": _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "node": node,
+            "notes": [
+                "Copy kea-dhcp4.conf to /etc/kea/kea-dhcp4.conf on this node.",
+                "Kea HA default is primary + standby + backup, not three active DHCP servers.",
+                "Protect management/HA API listeners with host firewalls and private networks."
+            ]
+        }
+        write_json(node_dir / "leaseforge-node.json", meta)
+    elif provider == "dnsmasq":
+        (node_dir / "dnsmasq.conf").write_text(render_dnsmasq(spec, node), encoding="utf-8")
+    elif provider == "isc-dhcp":
+        (node_dir / "dhcpd.conf").write_text(render_isc_dhcp(spec, node), encoding="utf-8")
+    else:
+        write_json(node_dir / f"{provider}.profile.json", {"provider": provider, "node": node, "message": "Provider skeleton only."})
+
+
+def cmd_init_config(args: argparse.Namespace) -> int:
+    out = Path(args.out)
+    if out.exists() and not args.force:
+        raise SystemExit(f"Refusing to overwrite existing file: {out} (use --force)")
+    write_json(out, DEFAULT_SPEC)
+    print(f"Wrote {out}")
+    return 0
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    spec = load_json(Path(args.config))
+    validate_spec(spec)
+    provider = args.dhcp_server or spec.get("dhcp_server", "kea")
+    if provider not in PROVIDER_DESCRIPTIONS:
+        raise SystemExit(f"Unsupported provider: {provider}. Supported: {', '.join(PROVIDER_DESCRIPTIONS)}")
+    out_dir = Path(args.out)
+    selected = [n["name"] for n in spec["nodes"]] if args.server == "all" else [args.server]
+    for name in selected:
+        render_node(spec, get_node(spec, name), out_dir, provider)
+    print(f"Rendered {provider} config for {', '.join(selected)} into {out_dir}")
+    return 0
+
+
+def raw_support_message(provider: str, osinfo: Dict[str, str]) -> str:
+    sysname = osinfo["system"]
+    os_id = osinfo.get("id", "")
+    id_like = osinfo.get("id_like", "")
+    rpmish = os_id in {"rhel", "rocky", "almalinux", "ol", "oracle", "fedora"} or "rhel" in id_like or "fedora" in id_like
+    debish = os_id in {"ubuntu", "debian", "linuxmint"} or "debian" in id_like or "ubuntu" in id_like
+    if provider == "kea":
+        if sysname == "Windows":
+            return "Kea raw install is unsupported on Windows. Use Docker/WSL2/remote Linux/FreeBSD, or choose opendhcpserver."
+        if sysname == "Darwin":
+            return "Kea on macOS is best-effort for build/testing. Use Docker or a Linux/FreeBSD DHCP node for production."
+        if sysname in {"FreeBSD"}:
+            return "FreeBSD raw install supported through pkg/ports."
+        if sysname in {"OpenBSD", "NetBSD"}:
+            return "BSD raw install is best-effort and depends on package availability."
+        if debish:
+            return "Debian/Ubuntu/Mint path supported. ISC Cloudsmith packages are recommended."
+        if rpmish:
+            return "RHEL-compatible path supported. ISC Cloudsmith RPM packages are recommended."
+        if os_id in {"opensuse-leap", "opensuse-tumbleweed", "sles", "opensuse"}:
+            return "openSUSE path is best-effort using distro packages."
+        if os_id in {"arch", "manjaro"}:
+            return "Arch/Manjaro path is best-effort using pacman/AUR availability."
+    if provider == "opendhcpserver" and sysname == "Windows":
+        return "Windows-native raw profile available for Open DHCP Server; review vendor docs before production."
+    return "Raw install is best-effort for this provider/OS. Docker or remote Linux orchestration may be safer."
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    osinfo = detect_os()
+    provider = args.dhcp_server
+    method = args.method
+    print(f"{PROJECT} {VERSION}")
+    print(f"OS: {osinfo.get('pretty')}")
+    print(f"Provider: {provider} - {PROVIDER_DESCRIPTIONS.get(provider, 'unknown')}")
+    print(f"Method: {method}")
+    if method == "raw":
+        print(raw_support_message(provider, osinfo))
+    elif method == "docker":
+        print("Docker:", "found" if command_exists("docker") else "not found")
+        print("Compose:", "found" if command_exists("docker") else "check `docker compose version`")
+        print("Run one DHCP container per node/host when using host networking.")
+    elif method in {"kubernetes", "k3s", "rke2"}:
+        print("kubectl:", "found" if command_exists("kubectl") else "not found")
+        print("Requires hostNetwork, node anti-affinity, NET_RAW, and DHCP relay/IP-helper design.")
+    else:
+        print("Unknown method")
+        return 2
+    return 0
+
+
+def cmd_print_install(args: argparse.Namespace) -> int:
+    provider = args.dhcp_server
+    node = args.node_name
+    method = args.method
+    if method == "raw":
+        extra = " --use-isc-repo" if args.use_isc_repo else ""
+        print(f"sudo scripts/install_raw.sh --dhcp-server {provider} --node-name {node} --config-dir rendered/{node}{extra}")
+    elif method == "docker":
+        print(f"LEASEFORGE_NODE={node} LEASEFORGE_CONFIG_DIR=$PWD/rendered/{node} docker compose -f deploy/docker/compose.node.yml up -d")
+    elif method in {"kubernetes", "k3s", "rke2"}:
+        print("kubectl apply -k deploy/kubernetes/base")
+    else:
+        raise SystemExit(f"Unsupported method: {method}")
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    spec = load_json(Path(args.config))
+    validate_spec(spec)
+    print(f"OK: {args.config}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="leaseforge", description="Render and install open-source DHCP server configurations.")
+    p.add_argument("--version", action="version", version=f"{PROJECT} {VERSION}")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    init = sub.add_parser("init-config", help="write an example 3-node Kea HA config")
+    init.add_argument("--out", default="leaseforge.json")
+    init.add_argument("--force", action="store_true")
+    init.set_defaults(func=cmd_init_config)
+
+    render = sub.add_parser("render", help="render DHCP server config files")
+    render.add_argument("--config", required=True)
+    render.add_argument("--out", default="rendered")
+    render.add_argument("--server", default="all", help="node name or all")
+    render.add_argument("--dhcp-server", choices=sorted(PROVIDER_DESCRIPTIONS), default=None)
+    render.set_defaults(func=cmd_render)
+
+    validate = sub.add_parser("validate", help="validate a LeaseForge JSON spec")
+    validate.add_argument("--config", required=True)
+    validate.set_defaults(func=cmd_validate)
+
+    doctor = sub.add_parser("doctor", help="show local OS/method support")
+    doctor.add_argument("--method", choices=["raw", "docker", "kubernetes", "k3s", "rke2"], default="raw")
+    doctor.add_argument("--dhcp-server", choices=sorted(PROVIDER_DESCRIPTIONS), default="kea")
+    doctor.set_defaults(func=cmd_doctor)
+
+    pi = sub.add_parser("print-install", help="print install command for a node")
+    pi.add_argument("--method", choices=["raw", "docker", "kubernetes", "k3s", "rke2"], default="raw")
+    pi.add_argument("--dhcp-server", choices=sorted(PROVIDER_DESCRIPTIONS), default="kea")
+    pi.add_argument("--node-name", default="kea1")
+    pi.add_argument("--use-isc-repo", action="store_true", default=True)
+    pi.set_defaults(func=cmd_print_install)
+
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

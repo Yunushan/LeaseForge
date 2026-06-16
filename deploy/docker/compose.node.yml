@@ -1,0 +1,23 @@
+services:
+  kea-dhcp4:
+    image: ${KEA_DOCKER_IMAGE:-docker.cloudsmith.io/isc/docker/kea-dhcp4:3.0.3}
+    container_name: leaseforge-${LEASEFORGE_NODE:-kea1}-dhcp4
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_BIND_SERVICE
+    volumes:
+      - ${LEASEFORGE_CONFIG_DIR:-./rendered/kea1}:/etc/kea:ro
+      - leaseforge-kea-leases:/var/lib/kea
+      - leaseforge-kea-logs:/var/log/kea
+    command: ["kea-dhcp4", "-c", "/etc/kea/kea-dhcp4.conf"]
+    healthcheck:
+      test: ["CMD-SHELL", "kea-shell -s http://127.0.0.1:8004/ -c status-get >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  leaseforge-kea-leases:
+  leaseforge-kea-logs:

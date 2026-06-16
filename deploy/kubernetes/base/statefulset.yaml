@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: leaseforge-kea
+  labels:
+    app.kubernetes.io/name: leaseforge
+    app.kubernetes.io/component: dhcp
+spec:
+  serviceName: leaseforge-kea
+  replicas: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: leaseforge
+      app.kubernetes.io/component: dhcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: leaseforge
+        app.kubernetes.io/component: dhcp
+    spec:
+      serviceAccountName: leaseforge-kea
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsUser: 0
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: leaseforge
+                  app.kubernetes.io/component: dhcp
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: kea-dhcp4
+          image: docker.cloudsmith.io/isc/docker/kea-dhcp4:3.0.3
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              add: ["NET_RAW", "NET_BIND_SERVICE"]
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              case "$HOSTNAME" in
+                *-0) cp /config/kea1.conf /etc/kea/kea-dhcp4.conf ;;
+                *-1) cp /config/kea2.conf /etc/kea/kea-dhcp4.conf ;;
+                *-2) cp /config/kea3.conf /etc/kea/kea-dhcp4.conf ;;
+                *) echo "Cannot map pod $HOSTNAME to Kea config" >&2; exit 1 ;;
+              esac
+              exec kea-dhcp4 -c /etc/kea/kea-dhcp4.conf
+          ports:
+            - name: dhcpv4
+              containerPort: 67
+              protocol: UDP
+            - name: kea-api
+              containerPort: 8004
+              protocol: TCP
+            - name: kea-ha
+              containerPort: 8005
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: kea-etc
+              mountPath: /etc/kea
+            - name: leases
+              mountPath: /var/lib/kea
+      volumes:
+        - name: config
+          configMap:
+            name: leaseforge-kea-config
+        - name: kea-etc
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: leases
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

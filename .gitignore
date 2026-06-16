@@ -1,0 +1,31 @@
+# Runtime / generated
+rendered/
+build/
+dist/
+.tmp/
+.cache/
+*.log
+*.pid
+*.sock
+*.csv
+*.leases
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Archives
+*.zip
+*.tar.gz
