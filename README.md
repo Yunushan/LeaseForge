@@ -53,15 +53,35 @@ For premium / enterprise deployments, prefer **raw installation on three dedicat
 
 ## Support goals
 
-LeaseForge's long-term goal is **real 100% support**, meaning tested, documented, and reproducible support rather than a shallow compatibility list.
+LeaseForge's long-term goal is **real 100% support** for the target DHCP providers and operating systems, meaning tested, documented, reproducible support rather than a shallow compatibility list.
 
-| Goal | Target | What counts as real support |
+| Goal | Target | Completion rule |
 |---|---:|---|
-| Free/open-source DHCP servers | 30 providers | Provider metadata, config rendering or adapter logic, validation fixtures, install/run docs, CI coverage, and clear limitations. |
-| Operating systems | 100% matrix coverage | Every target OS family has a documented render/control path, plus raw/container/Kubernetes guidance wherever the upstream DHCP server can actually run. |
+| Free/open-source DHCP servers | 30 providers | Every provider must pass the provider support gate below before it counts as supported. |
+| Operating systems | 100% matrix coverage | Every OS family in the support matrix must pass the OS support gate below before it counts as supported. |
 | Current baseline | 5 provider profiles | Kea is the production profile today; additional providers are staged as lightweight, legacy, Windows/Linux fallback, or advanced policy profiles. |
 
-The OS goal covers the explicit support matrix below: Linux families, BSD families, macOS, Windows, and Windows Server. When an upstream DHCP server cannot run natively on an OS, LeaseForge will still document the supported alternative path such as Docker, WSL2, remote Linux/BSD targets, or Kubernetes with host networking.
+A DHCP provider is not considered **100% supported** until LeaseForge has all of the following for it:
+
+1. Provider metadata in `config/providers/<provider>/provider.json`.
+2. Config rendering or adapter logic for the provider's real configuration format.
+3. At least one validation fixture or example config.
+4. Automated validation in CI or a documented reason the provider cannot be validated offline.
+5. Install/run documentation for raw host, container, or delegated remote deployment.
+6. Clear notes for HA capability, IPv4/IPv6 support, lease persistence, security boundaries, and known limitations.
+
+An operating system is not considered **100% supported** until LeaseForge has all of the following for it:
+
+1. A documented render/control path from that OS.
+2. A documented raw, container, WSL2, remote-target, or Kubernetes path for running DHCP safely.
+3. Install prerequisites and package/source notes for every DHCP provider that can run natively there.
+4. Validation commands that are tested or clearly marked as best-effort when upstream packages are unavailable.
+5. CI, manual verification notes, or release checklist evidence for the supported path.
+6. Clear limitations when the OS can control/render configs but should not run the DHCP server in production.
+
+The OS completion goal covers the explicit support matrix below: Ubuntu Server, Debian, Linux Mint, RHEL, AlmaLinux, Rocky Linux, Oracle Linux, openSUSE, Manjaro/Arch, FreeBSD, OpenBSD, NetBSD, macOS, Windows, and Windows Server. When an upstream DHCP server cannot run natively on an OS, LeaseForge will still document the supported alternative path such as Docker, WSL2, remote Linux/BSD targets, or Kubernetes with host networking.
+
+The detailed 30-provider target comparison, OS completion matrix, and verification checklist are tracked in [`docs/support-goals.md`](docs/support-goals.md).
 
 ## Supported DHCP providers
 

@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "goal": {
+    "os_count": 15,
+    "completion": "An OS is complete only when every support_gate value is true."
+  },
+  "support_gate_keys": [
+    "render_control_docs",
+    "runtime_path_docs",
+    "package_notes",
+    "validation_commands",
+    "security_notes",
+    "unsupported_native_notes",
+    "verification_evidence"
+  ],
+  "oses": [
+    {
+      "id": "ubuntu-server",
+      "display_name": "Ubuntu Server",
+      "status": "recommended-linux-path",
+      "target_support_path": "Raw Kea/provider packages, Docker, Kubernetes control",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": true,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "debian",
+      "display_name": "Debian",
+      "status": "recommended-linux-path",
+      "target_support_path": "Raw Kea/provider packages, Docker, Kubernetes control",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": true,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "linux-mint",
+      "display_name": "Linux Mint",
+      "status": "ubuntu-debian-family-best-effort-raw",
+      "target_support_path": "Ubuntu/Debian-family render/control, best-effort raw where packages work",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "rhel",
+      "display_name": "RHEL",
+      "status": "recommended-rpm-path",
+      "target_support_path": "Raw provider packages, Docker, Kubernetes control",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": true,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "almalinux",
+      "display_name": "AlmaLinux",
+      "status": "rhel-compatible-path",
+      "target_support_path": "RHEL-compatible path",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "rocky-linux",
+      "display_name": "Rocky Linux",
+      "status": "rhel-compatible-path",
+      "target_support_path": "RHEL-compatible path",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "oracle-linux",
+      "display_name": "Oracle Linux",
+      "status": "rhel-compatible-path",
+      "target_support_path": "RHEL-compatible path",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "opensuse",
+      "display_name": "openSUSE",
+      "status": "distro-package-best-effort",
+      "target_support_path": "Distro packages where available, Docker, Kubernetes control",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "manjaro-arch",
+      "display_name": "Manjaro / Arch",
+      "status": "arch-family-best-effort",
+      "target_support_path": "Arch-family packages where available, Docker control",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "freebsd",
+      "display_name": "FreeBSD",
+      "status": "recommended-bsd-path",
+      "target_support_path": "Ports/packages where available, raw service path",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": true,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "openbsd",
+      "display_name": "OpenBSD",
+      "status": "bsd-best-effort",
+      "target_support_path": "Native/provider-specific daemon paths where available",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "netbsd",
+      "display_name": "NetBSD",
+      "status": "bsd-best-effort",
+      "target_support_path": "Package/source paths where available",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": false,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "macos",
+      "display_name": "macOS",
+      "status": "render-control-only",
+      "target_support_path": "Render/build-control only, remote Linux/BSD target recommended",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": true,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "windows",
+      "display_name": "Windows",
+      "status": "render-control-wsl2-docker-remote",
+      "target_support_path": "Render/control, WSL2, Docker Desktop, remote Linux/BSD target, Windows-native providers where available",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": true,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    },
+    {
+      "id": "windows-server",
+      "display_name": "Windows Server",
+      "status": "render-control-remote-windows-native",
+      "target_support_path": "Render/control, WSL2 or remote Linux/BSD target, Windows-native providers where available",
+      "support_gate": {
+        "render_control_docs": true,
+        "runtime_path_docs": true,
+        "package_notes": true,
+        "validation_commands": true,
+        "security_notes": true,
+        "unsupported_native_notes": true,
+        "verification_evidence": false
+      }
+    }
+  ]
+}

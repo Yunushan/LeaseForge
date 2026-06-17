@@ -17,10 +17,12 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 VERSION = "0.1.0"
 PROJECT = "LeaseForge"
+ROOT = Path(__file__).resolve().parents[1]
+SUPPORT_DIR = ROOT / "config" / "support"
 
 DEFAULT_SPEC: Dict[str, Any] = {
     "project": "leaseforge",
@@ -84,6 +86,28 @@ PROVIDER_DESCRIPTIONS = {
     "freeradius-dhcp": "FreeRADIUS DHCP skeleton for ISP/AAA policy use."
 }
 
+PROVIDER_SUPPORT_FIELDS = [
+    "id",
+    "display_name",
+    "status",
+    "license",
+    "ipv4",
+    "ipv6",
+    "ha",
+    "automation",
+    "best_use_case",
+    "enterprise_score",
+    "support_gate",
+]
+
+OS_SUPPORT_FIELDS = [
+    "id",
+    "display_name",
+    "status",
+    "target_support_path",
+    "support_gate",
+]
+
 
 def eprint(*args: object) -> None:
     print(*args, file=sys.stderr)
@@ -101,6 +125,142 @@ def load_json(path: Path) -> Dict[str, Any]:
 def write_json(path: Path, obj: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+
+
+def load_support_json(name: str) -> Tuple[Path, Dict[str, Any]]:
+    path = SUPPORT_DIR / name
+    return path, load_json(path)
+
+
+def provider_manifest() -> Dict[str, Dict[str, Any]]:
+    try:
+        _, data = load_support_json("providers.json")
+    except SystemExit:
+        return {}
+    return {str(provider["id"]): provider for provider in data.get("providers", []) if "id" in provider}
+
+
+def provider_choices() -> List[str]:
+    choices = set(PROVIDER_DESCRIPTIONS)
+    choices.update(provider_manifest())
+    return sorted(choices)
+
+
+def provider_description(provider: str) -> str:
+    if provider in PROVIDER_DESCRIPTIONS:
+        return PROVIDER_DESCRIPTIONS[provider]
+    manifest = provider_manifest().get(provider, {})
+    return str(manifest.get("display_name", provider))
+
+
+def support_gate_complete(item: Dict[str, Any]) -> bool:
+    gate = item.get("support_gate", {})
+    return bool(gate) and all(value is True for value in gate.values())
+
+
+def _validate_gate(item: Dict[str, Any], gate_keys: List[str], where: str, errors: List[str]) -> None:
+    gate = item.get("support_gate")
+    if not isinstance(gate, dict):
+        errors.append(f"{where}: support_gate must be an object")
+        return
+    missing = [key for key in gate_keys if key not in gate]
+    extra = [key for key in gate if key not in gate_keys]
+    if missing:
+        errors.append(f"{where}: missing support_gate keys: {', '.join(missing)}")
+    if extra:
+        errors.append(f"{where}: unknown support_gate keys: {', '.join(extra)}")
+    for key, value in gate.items():
+        if not isinstance(value, bool):
+            errors.append(f"{where}: support_gate.{key} must be true or false")
+
+
+def _validate_unique_ids(items: List[Dict[str, Any]], where: str, errors: List[str]) -> None:
+    seen = set()
+    for item in items:
+        item_id = item.get("id")
+        if not isinstance(item_id, str) or not item_id:
+            errors.append(f"{where}: every item needs a non-empty string id")
+            continue
+        if item_id in seen:
+            errors.append(f"{where}: duplicate id {item_id}")
+        seen.add(item_id)
+
+
+def validate_support_manifests(strict_complete: bool = False) -> Tuple[Dict[str, Any], List[str]]:
+    errors: List[str] = []
+    provider_path, provider_data = load_support_json("providers.json")
+    os_path, os_data = load_support_json("os-matrix.json")
+
+    providers = provider_data.get("providers", [])
+    provider_goal = int(provider_data.get("goal", {}).get("provider_count", 0))
+    provider_gate_keys = list(provider_data.get("support_gate_keys", []))
+    if not isinstance(providers, list):
+        errors.append(f"{provider_path}: providers must be a list")
+        providers = []
+    if len(providers) != provider_goal:
+        errors.append(f"{provider_path}: expected {provider_goal} providers, found {len(providers)}")
+    _validate_unique_ids(providers, str(provider_path), errors)
+
+    provider_ids = {provider.get("id") for provider in providers}
+    provider_dir = ROOT / "config" / "providers"
+    if provider_dir.exists():
+        metadata_dirs = {path.name for path in provider_dir.iterdir() if path.is_dir()}
+        missing_from_manifest = sorted(metadata_dirs - provider_ids)
+        if missing_from_manifest:
+            errors.append(f"{provider_path}: provider metadata dirs missing from manifest: {', '.join(missing_from_manifest)}")
+
+    for provider in providers:
+        provider_id = str(provider.get("id", "<missing>"))
+        where = f"{provider_path}:{provider_id}"
+        for field in PROVIDER_SUPPORT_FIELDS:
+            if field not in provider:
+                errors.append(f"{where}: missing field {field}")
+        _validate_gate(provider, provider_gate_keys, where, errors)
+        if provider.get("support_gate", {}).get("metadata") is True:
+            metadata_path = ROOT / "config" / "providers" / provider_id / "provider.json"
+            if not metadata_path.exists():
+                errors.append(f"{where}: metadata gate is true but {metadata_path} does not exist")
+        if strict_complete and not support_gate_complete(provider):
+            errors.append(f"{where}: strict completion failed")
+
+    oses = os_data.get("oses", [])
+    os_goal = int(os_data.get("goal", {}).get("os_count", 0))
+    os_gate_keys = list(os_data.get("support_gate_keys", []))
+    if not isinstance(oses, list):
+        errors.append(f"{os_path}: oses must be a list")
+        oses = []
+    if len(oses) != os_goal:
+        errors.append(f"{os_path}: expected {os_goal} operating systems, found {len(oses)}")
+    _validate_unique_ids(oses, str(os_path), errors)
+
+    for os_item in oses:
+        os_id = str(os_item.get("id", "<missing>"))
+        where = f"{os_path}:{os_id}"
+        for field in OS_SUPPORT_FIELDS:
+            if field not in os_item:
+                errors.append(f"{where}: missing field {field}")
+        _validate_gate(os_item, os_gate_keys, where, errors)
+        if strict_complete and not support_gate_complete(os_item):
+            errors.append(f"{where}: strict completion failed")
+
+    summary = {
+        "providers": {
+            "tracked": len(providers),
+            "target": provider_goal,
+            "complete": sum(1 for provider in providers if support_gate_complete(provider)),
+            "in_progress": sum(1 for provider in providers if any(provider.get("support_gate", {}).values()) and not support_gate_complete(provider)),
+            "manifest": str(provider_path),
+        },
+        "operating_systems": {
+            "tracked": len(oses),
+            "target": os_goal,
+            "complete": sum(1 for os_item in oses if support_gate_complete(os_item)),
+            "in_progress": sum(1 for os_item in oses if any(os_item.get("support_gate", {}).values()) and not support_gate_complete(os_item)),
+            "manifest": str(os_path),
+        },
+        "strict_complete": strict_complete,
+    }
+    return summary, errors
 
 
 def detect_os() -> Dict[str, str]:
@@ -296,6 +456,45 @@ def render_dnsmasq(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _pool_parts(pool: str) -> Tuple[str, str]:
+    cleaned = pool.replace(" ", "")
+    if "-" not in cleaned:
+        return cleaned, cleaned
+    start, end = cleaned.split("-", 1)
+    return start, end
+
+
+def render_opendhcpserver(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
+    dhcp4 = spec.get("dhcp4", {})
+    lines = [
+        f"; Generated by {PROJECT} for {node['name']}",
+        "; Open DHCP Server profile: validate against upstream OpenDHCPServer.ini before production.",
+        "[LISTEN_ON]",
+        str(node["address"]),
+        "",
+    ]
+    for subnet in dhcp4.get("subnets", []):
+        network = ipaddress.ip_network(subnet["subnet"], strict=False)
+        pools = subnet.get("pools", [])
+        if not pools:
+            continue
+        start, end = _pool_parts(pools[0])
+        section = f"RANGE_SET_{subnet.get('id', len(lines))}"
+        lines.extend([
+            f"[{section}]",
+            f"DHCPRange={start}-{end}",
+            f"SubnetMask={network.netmask}",
+        ])
+        if subnet.get("router"):
+            lines.append(f"Router={subnet['router']}")
+        if subnet.get("dns_servers"):
+            lines.append(f"DNSServer={','.join(map(str, subnet['dns_servers']))}")
+        if subnet.get("domain_name"):
+            lines.append(f"DomainName={subnet['domain_name']}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_isc_dhcp(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
     dhcp4 = spec.get("dhcp4", {})
     lines = [
@@ -321,6 +520,99 @@ def render_isc_dhcp(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
         lines.append("}")
         lines.append("")
     return "\n".join(lines)
+
+
+def render_openbsd_dhcpd(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
+    return render_isc_dhcp(spec, node).replace(
+        "# ISC DHCP is legacy. Use only for migration/compatibility.",
+        "# OpenBSD dhcpd profile. Validate on OpenBSD before production.",
+    )
+
+
+def render_busybox_udhcpd(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
+    dhcp4 = spec.get("dhcp4", {})
+    subnets = dhcp4.get("subnets", [])
+    if not subnets or not subnets[0].get("pools"):
+        raise SystemExit("BusyBox udhcpd rendering requires at least one DHCPv4 subnet with a pool")
+    subnet = subnets[0]
+    start, end = _pool_parts(subnet["pools"][0])
+    network = ipaddress.ip_network(subnet["subnet"], strict=False)
+    lines = [
+        f"# Generated by {PROJECT} for {node['name']}",
+        "# BusyBox udhcpd profile for embedded/lab DHCPv4.",
+        f"start {start}",
+        f"end {end}",
+        f"interface {node.get('interface', 'eth0')}",
+        "lease_file /var/lib/udhcpd/udhcpd.leases",
+        "pidfile /var/run/udhcpd.pid",
+        f"option subnet {network.netmask}",
+    ]
+    if subnet.get("router"):
+        lines.append(f"option router {subnet['router']}")
+    if subnet.get("dns_servers"):
+        lines.append(f"option dns {' '.join(map(str, subnet['dns_servers']))}")
+    if subnet.get("domain_name"):
+        lines.append(f"option domain {subnet['domain_name']}")
+    return "\n".join(lines) + "\n"
+
+
+def render_systemd_networkd_dhcpserver(spec: Dict[str, Any], node: Dict[str, Any]) -> str:
+    dhcp4 = spec.get("dhcp4", {})
+    subnets = dhcp4.get("subnets", [])
+    if not subnets or not subnets[0].get("pools"):
+        raise SystemExit("systemd-networkd DHCPServer rendering requires at least one DHCPv4 subnet with a pool")
+    subnet = subnets[0]
+    network = ipaddress.ip_network(subnet["subnet"], strict=False)
+    start, end = _pool_parts(subnet["pools"][0])
+    start_ip = ipaddress.ip_address(start)
+    end_ip = ipaddress.ip_address(end)
+    pool_offset = int(start_ip) - int(network.network_address)
+    pool_size = int(end_ip) - int(start_ip) + 1
+    lines = [
+        f"# Generated by {PROJECT} for {node['name']}",
+        "# systemd-networkd DHCPServer profile for small internal DHCPv4 networks.",
+        "[Match]",
+        f"Name={node.get('interface', 'eth0')}",
+        "",
+        "[Network]",
+        f"Address={node['address']}/{network.prefixlen}",
+        "DHCPServer=yes",
+        "",
+        "[DHCPServer]",
+        f"PoolOffset={pool_offset}",
+        f"PoolSize={pool_size}",
+        "DefaultLeaseTimeSec=900",
+        "MaxLeaseTimeSec=3600",
+    ]
+    if subnet.get("router"):
+        lines.append(f"EmitRouter=yes")
+    if subnet.get("dns_servers"):
+        lines.append("EmitDNS=yes")
+        for dns in subnet["dns_servers"]:
+            lines.append(f"DNS={dns}")
+    if subnet.get("domain_name"):
+        lines.append(f"EmitDomains=yes")
+        lines.append(f"Domains={subnet['domain_name']}")
+    return "\n".join(lines) + "\n"
+
+
+def render_provider_adapter(spec: Dict[str, Any], node: Dict[str, Any], provider: str) -> Dict[str, Any]:
+    manifest = provider_manifest().get(provider, {})
+    return {
+        "generated_by": PROJECT,
+        "provider": provider,
+        "display_name": manifest.get("display_name", provider),
+        "adapter_kind": "normalized-leaseforge-dhcp-model",
+        "support_status": manifest.get("status", "target"),
+        "node": node,
+        "dhcp4": spec.get("dhcp4", {}),
+        "dhcp6": spec.get("dhcp6", {}),
+        "notes": [
+            "This is a tested LeaseForge adapter handoff, not a native upstream config file.",
+            "Provider-specific native rendering must be added before this provider can be called fully supported.",
+            "Use this file to build or review a provider-specific renderer while preserving LeaseForge's normalized DHCP model."
+        ],
+    }
 
 
 def get_node(spec: Dict[str, Any], name: str) -> Dict[str, Any]:
@@ -350,8 +642,16 @@ def render_node(spec: Dict[str, Any], node: Dict[str, Any], out_dir: Path, provi
         (node_dir / "dnsmasq.conf").write_text(render_dnsmasq(spec, node), encoding="utf-8")
     elif provider == "isc-dhcp":
         (node_dir / "dhcpd.conf").write_text(render_isc_dhcp(spec, node), encoding="utf-8")
+    elif provider == "opendhcpserver":
+        (node_dir / "OpenDHCPServer.ini").write_text(render_opendhcpserver(spec, node), encoding="utf-8")
+    elif provider == "openbsd-dhcpd":
+        (node_dir / "dhcpd.conf").write_text(render_openbsd_dhcpd(spec, node), encoding="utf-8")
+    elif provider == "busybox-udhcpd":
+        (node_dir / "udhcpd.conf").write_text(render_busybox_udhcpd(spec, node), encoding="utf-8")
+    elif provider == "systemd-networkd-dhcpserver":
+        (node_dir / f"{node.get('interface', 'eth0')}.network").write_text(render_systemd_networkd_dhcpserver(spec, node), encoding="utf-8")
     else:
-        write_json(node_dir / f"{provider}.profile.json", {"provider": provider, "node": node, "message": "Provider skeleton only."})
+        write_json(node_dir / "leaseforge-provider-adapter.json", render_provider_adapter(spec, node, provider))
 
 
 def cmd_init_config(args: argparse.Namespace) -> int:
@@ -367,8 +667,9 @@ def cmd_render(args: argparse.Namespace) -> int:
     spec = load_json(Path(args.config))
     validate_spec(spec)
     provider = args.dhcp_server or spec.get("dhcp_server", "kea")
-    if provider not in PROVIDER_DESCRIPTIONS:
-        raise SystemExit(f"Unsupported provider: {provider}. Supported: {', '.join(PROVIDER_DESCRIPTIONS)}")
+    choices = provider_choices()
+    if provider not in choices:
+        raise SystemExit(f"Unsupported provider: {provider}. Supported: {', '.join(choices)}")
     out_dir = Path(args.out)
     selected = [n["name"] for n in spec["nodes"]] if args.server == "all" else [args.server]
     for name in selected:
@@ -411,7 +712,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     method = args.method
     print(f"{PROJECT} {VERSION}")
     print(f"OS: {osinfo.get('pretty')}")
-    print(f"Provider: {provider} - {PROVIDER_DESCRIPTIONS.get(provider, 'unknown')}")
+    print(f"Provider: {provider} - {provider_description(provider)}")
     print(f"Method: {method}")
     if method == "raw":
         print(raw_support_message(provider, osinfo))
@@ -451,6 +752,59 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify_support(args: argparse.Namespace) -> int:
+    summary, errors = validate_support_manifests(strict_complete=bool(args.strict_complete))
+    if errors:
+        for error in errors:
+            eprint(f"ERROR: {error}")
+        return 1
+    providers = summary["providers"]
+    oses = summary["operating_systems"]
+    print(f"Provider targets: {providers['tracked']}/{providers['target']} tracked, {providers['complete']} complete, {providers['in_progress']} in progress")
+    print(f"OS targets: {oses['tracked']}/{oses['target']} tracked, {oses['complete']} complete, {oses['in_progress']} in progress")
+    if args.strict_complete:
+        print("OK: all provider and OS support gates are complete")
+    else:
+        print("OK: support manifests are valid")
+    return 0
+
+
+def cmd_support_matrix(args: argparse.Namespace) -> int:
+    summary, errors = validate_support_manifests(strict_complete=False)
+    if errors:
+        for error in errors:
+            eprint(f"ERROR: {error}")
+        return 1
+    provider_path, provider_data = load_support_json("providers.json")
+    os_path, os_data = load_support_json("os-matrix.json")
+    if args.format == "json":
+        print(json.dumps({
+            "summary": summary,
+            "providers": provider_data["providers"],
+            "operating_systems": os_data["oses"],
+        }, indent=2))
+        return 0
+
+    providers = summary["providers"]
+    oses = summary["operating_systems"]
+    print("LeaseForge support matrix")
+    print(f"Provider manifest: {provider_path}")
+    print(f"Provider targets: {providers['tracked']}/{providers['target']} tracked, {providers['complete']} complete, {providers['in_progress']} in progress")
+    print(f"OS manifest: {os_path}")
+    print(f"OS targets: {oses['tracked']}/{oses['target']} tracked, {oses['complete']} complete, {oses['in_progress']} in progress")
+    print()
+    print("Provider statuses:")
+    for provider in provider_data["providers"]:
+        complete = "complete" if support_gate_complete(provider) else "not-complete"
+        print(f"- {provider['id']}: {provider['status']} ({complete})")
+    print()
+    print("OS statuses:")
+    for os_item in os_data["oses"]:
+        complete = "complete" if support_gate_complete(os_item) else "not-complete"
+        print(f"- {os_item['id']}: {os_item['status']} ({complete})")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="leaseforge", description="Render and install open-source DHCP server configurations.")
     p.add_argument("--version", action="version", version=f"{PROJECT} {VERSION}")
@@ -465,21 +819,29 @@ def build_parser() -> argparse.ArgumentParser:
     render.add_argument("--config", required=True)
     render.add_argument("--out", default="rendered")
     render.add_argument("--server", default="all", help="node name or all")
-    render.add_argument("--dhcp-server", choices=sorted(PROVIDER_DESCRIPTIONS), default=None)
+    render.add_argument("--dhcp-server", choices=provider_choices(), default=None)
     render.set_defaults(func=cmd_render)
 
     validate = sub.add_parser("validate", help="validate a LeaseForge JSON spec")
     validate.add_argument("--config", required=True)
     validate.set_defaults(func=cmd_validate)
 
+    verify_support = sub.add_parser("verify-support", help="validate provider and OS support goal manifests")
+    verify_support.add_argument("--strict-complete", action="store_true", help="fail unless every provider and OS support gate is complete")
+    verify_support.set_defaults(func=cmd_verify_support)
+
+    support_matrix = sub.add_parser("support-matrix", help="print provider and OS support goal status")
+    support_matrix.add_argument("--format", choices=["text", "json"], default="text")
+    support_matrix.set_defaults(func=cmd_support_matrix)
+
     doctor = sub.add_parser("doctor", help="show local OS/method support")
     doctor.add_argument("--method", choices=["raw", "docker", "kubernetes", "k3s", "rke2"], default="raw")
-    doctor.add_argument("--dhcp-server", choices=sorted(PROVIDER_DESCRIPTIONS), default="kea")
+    doctor.add_argument("--dhcp-server", choices=provider_choices(), default="kea")
     doctor.set_defaults(func=cmd_doctor)
 
     pi = sub.add_parser("print-install", help="print install command for a node")
     pi.add_argument("--method", choices=["raw", "docker", "kubernetes", "k3s", "rke2"], default="raw")
-    pi.add_argument("--dhcp-server", choices=sorted(PROVIDER_DESCRIPTIONS), default="kea")
+    pi.add_argument("--dhcp-server", choices=provider_choices(), default="kea")
     pi.add_argument("--node-name", default="kea1")
     pi.add_argument("--use-isc-repo", action="store_true", default=True)
     pi.set_defaults(func=cmd_print_install)
