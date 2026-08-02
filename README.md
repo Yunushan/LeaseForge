@@ -7,7 +7,7 @@
     <a href="https://github.com/Yunushan/LeaseForge/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Yunushan/LeaseForge/actions/workflows/ci.yml/badge.svg"></a>
     <img alt="build ready" src="https://img.shields.io/badge/build-ready-brightgreen">
     <img alt="release v0.1.0" src="https://img.shields.io/badge/release-v0.1.0-blue">
-    <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue">
+    <img alt="license 0BSD" src="https://img.shields.io/badge/license-0BSD-blue">
     <img alt="default Kea 3-node HA" src="https://img.shields.io/badge/default-Kea%203--node%20HA-orange">
     <img alt="actions runtime Node.js 24 LTS" src="https://img.shields.io/badge/actions%20runtime-Node.js%2024%20LTS-brightgreen">
     <img alt="deploy raw Docker Kubernetes" src="https://img.shields.io/badge/deploy-raw%20%7C%20Docker%20%7C%20Kubernetes-purple">
@@ -32,7 +32,7 @@
 
 ---
 
-**LeaseForge** is a MIT-licensed, forge-ready starter project for installing and operating open-source DHCP servers. Its default target is a **3-node ISC Kea DHCP HA topology**:
+**LeaseForge** is a 0BSD-licensed, forge-ready starter project for installing and operating open-source DHCP servers. Its default target is a **3-node ISC Kea DHCP HA topology**:
 
 ```text
 kea1 = primary active DHCP server
@@ -222,4 +222,4 @@ docs/                            # architecture, OS support, production hardenin
 
 ## License
 
-MIT. See `LICENSE`.
+0BSD. See `LICENSE`.
